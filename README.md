@@ -2,7 +2,7 @@
 
 This repository builds the QEMU-UAE plugin, which gives FS-UAE PowerPC CPU emulation for PPC accelerator boards (CyberStorm PPC, Blizzard PPC), and packages it in FS-UAE's plugin layout.
 
-It holds no QEMU code of its own. The plugin is QEMU with the QEMU-UAE patch deck, built by the builder in [uae-ppc-plugin](https://github.com/reinauer/uae-ppc-plugin), which WinUAE uses too. `builder.env` pins the builder's commit and the QEMU release, and `build.sh` builds with them.
+It holds no QEMU code of its own. The plugin is QEMU with the QEMU-UAE patch deck, built by the builder in [reinauer/uae-ppc-plugin](https://github.com/reinauer/uae-ppc-plugin), which WinUAE uses too. It is cloned from the fork [FrodeSolheim/uae-ppc-plugin](https://github.com/FrodeSolheim/uae-ppc-plugin), whose `main` mirrors upstream, so that builds do not depend on another repository staying available. `builder.env` pins the builder's commit and the QEMU release, and `build.sh` builds with them.
 
 ## Building
 
@@ -36,7 +36,7 @@ A package version such as `3.8.2qemu11.1.4fs1` has three parts: the plugin ABI v
 
 ## Updating the builder
 
-Change `BUILDER_COMMIT` (and `QEMU_VERSION`, if the builder's default release changed) in `builder.env`, set `PACKAGE_REVISION` back to 1, and build. To build with a patch that is not upstream yet, point `BUILDER_URL` and `BUILDER_COMMIT` at a branch in [FrodeSolheim/uae-ppc-plugin](https://github.com/FrodeSolheim/uae-ppc-plugin), a fork of the builder, until upstream takes it.
+First bring the fork's `main` up to date with upstream (GitHub's "Sync fork", or `git pull upstream main` and a push in a clone of the fork), since `build.sh` fetches the pinned commit from the fork. Then change `BUILDER_COMMIT` (and `QEMU_VERSION`, if the builder's default release changed) in `builder.env`, set `PACKAGE_REVISION` back to 1, and build. To build with a patch that is not upstream yet, put it on a branch in the fork (the branch of its pull request to upstream) and point `BUILDER_COMMIT` at it, until upstream takes it.
 
 ## Debian packaging
 
