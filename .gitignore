@@ -1,6 +1,3 @@
-/debian/files
-/debian/fs-uae-plugin-qemu-uae/
-/debian/fs-uae-plugin-qemu-uae.debhelper.log
-/debian/fs-uae-plugin-qemu-uae.substvars
-/fs-uae-plugin-qemu-uae-*
-/fs-uae-plugin-qemu-uae_*
+/.claude/
+/build/
+/dist/

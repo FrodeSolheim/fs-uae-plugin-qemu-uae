@@ -1,33 +1,47 @@
-fs-uae-plugin-qemu-uae
-======================
+# QEMU-UAE plugin for FS-UAE
 
-This is the QEMU-UAE plugin for FS-UAE. If you have checked out the git
-repository, you should run "./bootstrap" before doing anything else
-(this will pull down and bootstrap the qemu-uae submodule).
+This repository builds the QEMU-UAE plugin, which gives FS-UAE PowerPC CPU emulation for PPC accelerator boards (CyberStorm PPC, Blizzard PPC), and packages it in FS-UAE's plugin layout.
 
-Compiling the Plugin
---------------------
+It holds no QEMU code of its own. The plugin is QEMU with the QEMU-UAE patch deck, built by the builder in [uae-ppc-plugin](https://github.com/reinauer/uae-ppc-plugin), which WinUAE uses too. `builder.env` pins the builder's commit and the QEMU release, and `build.sh` builds with them.
 
-Run "make" to create qemu-uae/qemu-uae.so.
+## Building
 
-Installing the Plugin
----------------------
+On Linux, install a C compiler, `ninja`, `pkg-config`, Python 3 with `venv`, and the development files for GLib and libslirp (on Debian and Ubuntu: `build-essential ninja-build pkg-config python3-venv libglib2.0-dev libslirp-dev`). The builder's README lists what macOS and Windows (MSYS2) need. Then run:
 
-Run "make install" to install the plugin. You can provide the parameters
-prefix and DESTDIR to control where it is installed.
+```sh
+make
+```
 
-Example:
+(`make` runs `./build.sh`; `make JOBS=8` limits the build jobs, which default to all CPUs, and `make clean` removes `build/` and `dist/`.)
 
-   make install prefix=/usr DESTDIR=build/temp
+This clones the builder at the pinned commit into `build/`, downloads the QEMU release (checking its SHA-256), applies the patch deck, builds the plugin, and writes it to `dist/QEMU-UAE/`:
 
-Source Tarball
---------------
+```
+QEMU-UAE/Plugin.ini
+QEMU-UAE/Version.txt
+QEMU-UAE/ReadMe.txt
+QEMU-UAE/Licenses/QEMU-UAE.txt
+QEMU-UAE/Linux/x86-64/qemu-uae.so
+```
 
-If you have checked out the git repository, run ./bootstrap to initialize
-the qemu-uae submodule. Then you can run "make dist" to create a .tar.xz
-source package suitable for distribution.
+Building on several systems into the same `dist` directory adds a folder per operating system and architecture: `Linux/ARM64/qemu-uae.so`, `Windows/x86-64/qemu-uae.dll`, `macOS/ARM64/qemu-uae.so` and so on. `./build.sh --help` lists the options; `--builder-dir` builds with a local builder checkout as it is, for trying changes to the patch deck.
 
-If you have done anything inside the qemu-uae directory, including running
-make, re-run "./bootstrap" to ensure a clean qemu-uae directory before the
-tarball is created, otherwise the tarball will be polluted with
-unnecessary stuff.
+## Installing
+
+Copy the `QEMU-UAE` folder into the `Plugins` folder of FS-UAE's data directory.
+
+## Versions
+
+A package version such as `3.8.2qemu11.1.4fs1` has three parts: the plugin ABI version the plugin reports to FS-UAE (`3.8.2`, from the patch deck), the QEMU release (`11.1.4`), and the package revision (`PACKAGE_REVISION` in `builder.env`, which counts packages made from the same builder commit and QEMU release).
+
+## Updating the builder
+
+Change `BUILDER_COMMIT` (and `QEMU_VERSION`, if the builder's default release changed) in `builder.env`, set `PACKAGE_REVISION` back to 1, and build. To build with a patch that is not upstream yet, point `BUILDER_URL` and `BUILDER_COMMIT` at a branch in [FrodeSolheim/uae-ppc-plugin](https://github.com/FrodeSolheim/uae-ppc-plugin), a fork of the builder, until upstream takes it.
+
+## Debian packaging
+
+`debian/` is still the packaging of the old QEMU 2.2 based plugin (a `qemu-uae` submodule, installed in `/usr/lib/fs-uae/plugins/qemu-uae/`), and does not build this one yet.
+
+## Licence
+
+QEMU-UAE is licensed under the GNU General Public License, version 2. The scripts in this repository are licensed under the GNU General Public License, version 2 or later.

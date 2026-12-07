@@ -1,8 +1,0 @@
-#!/bin/sh -e
-
-rm -Rf qemu-uae
-git submodule update --init qemu-uae
-
-cd qemu-uae
-./bootstrap
-cd ..
