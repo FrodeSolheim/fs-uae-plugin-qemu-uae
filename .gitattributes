@@ -1,0 +1,3 @@
+# LF line endings in the working tree on every system, also with Git for Windows' autocrlf (the
+# Windows jobs of the workflow run the scripts in MSYS2's bash).
+* text=auto eol=lf

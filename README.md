@@ -6,7 +6,7 @@ It holds no QEMU code of its own. The plugin is QEMU with the QEMU-UAE patch dec
 
 ## Building
 
-On Linux, install a C compiler, `ninja`, `pkg-config`, Python 3 with `venv`, and the development files for GLib and libslirp (on Debian and Ubuntu: `build-essential ninja-build pkg-config python3-venv libglib2.0-dev libslirp-dev`). The builder's README lists what macOS and Windows (MSYS2) need. Then run:
+On Linux, install a C compiler, `ninja`, `pkg-config`, Python 3 with `venv`, and the development files for GLib and zlib (on Debian and Ubuntu: `build-essential ninja-build pkg-config python3-venv libglib2.0-dev zlib1g-dev`). On macOS, install the Xcode command line tools, and `meson`, `ninja` and `pkg-config` (Homebrew's `meson ninja pkgconf`). On Windows, use an MSYS2 CLANG64 or CLANGARM64 shell with the packages the workflow installs (`.github/workflows/build.yml`). Then run:
 
 ```sh
 make
@@ -26,6 +26,22 @@ QEMU-UAE/Linux/x86-64/qemu-uae.so
 
 Building on several systems into the same `dist` directory adds a folder per operating system and architecture: `Linux/ARM64/qemu-uae.so`, `Windows/x86-64/qemu-uae.dll`, `macOS/ARM64/qemu-uae.so` and so on. `./build.sh --help` lists the options; `--builder-dir` builds with a local builder checkout as it is, for trying changes to the patch deck.
 
+The plugin links GLib. On Linux it uses the system's, which every desktop system has; on Windows the builder links MSYS2's statically. On macOS, `build.sh` first builds GLib as static libraries for the deployment target (`MACOS_DEPLOYMENT_TARGET` in `builder.env`) into `build/glib`, with `build-glib.sh`, so that the plugin needs neither Homebrew nor a newer macOS (`QEMU_UAE_DEPS_PREFIX` names another prefix to use).
+
+`./check.sh dist/QEMU-UAE/<OS>/<arch>/qemu-uae.so` (`.dll` on Windows) checks that the plugin runs on other systems than the one it was built on: that it only links libraries every system of its kind has, and on macOS that it is for the deployment target. QEMU's configure turns on what it finds on the build system, so a dependency on something else shows up there; turn it off in `build.sh`.
+
+`./package.sh archive OUT_DIR` puts `dist/QEMU-UAE` in a zip archive, and `./package.sh bundle OUT_DIR ARCHIVE...` merges archives of several platforms into one (`./package.sh --help`).
+
+## Workflow
+
+`.github/workflows/build.yml` builds the plugin for Linux, Windows and macOS, each on x86-64 and ARM64, for pushes and pull requests to `main` and by hand. Each build job checks its plugin and keeps its archive, `QEMU-UAE-<version>-<OS>-<arch>.zip`, as an artifact; the bundle job then merges them into `QEMU-UAE-<version>.zip`, with every platform, kept as an artifact too. Linux is built on Ubuntu 24.04, as FS-UAE's Linux dists, and Windows natively with MSYS2 (CLANG64 and CLANGARM64).
+
+For a tag `v<version>` (such as `v3.8.2qemu11.1.4fs1`), the workflow also puts the bundle, the archives and `SHA256SUMS` in a draft GitHub Release, to be checked and published by hand.
+
+### Signing the macOS plugin
+
+The signed FS-UAE app for macOS runs with the hardened runtime and library validation, and loads only libraries signed with its own Team ID. `macos-sign.sh` signs the macOS plugin with FrodeSolheim's Developer ID and notarizes it, with the secrets FS-UAE's workflow uses (`MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`, `NOTARYTOOL_APPLE_ID`, `NOTARYTOOL_PASSWORD` and `NOTARYTOOL_TEAM_ID`; see `./macos-sign.sh --help`). The workflow signs tag builds, which fail without the secrets, and other pushes and manual runs when the secrets are there; pull requests are never signed.
+
 ## Installing
 
 Copy the `QEMU-UAE` folder into the `Plugins` folder of FS-UAE's data directory.
@@ -36,7 +52,7 @@ A package version such as `3.8.2qemu11.1.4fs1` has three parts: the plugin ABI v
 
 ## Updating the builder
 
-First bring the fork's `main` up to date with upstream (GitHub's "Sync fork", or `git pull upstream main` and a push in a clone of the fork), since `build.sh` fetches the pinned commit from the fork. Then change `BUILDER_COMMIT` (and `QEMU_VERSION`, if the builder's default release changed) in `builder.env`, set `PACKAGE_REVISION` back to 1, and build. To build with a patch that is not upstream yet, put it on a branch in the fork (the branch of its pull request to upstream) and point `BUILDER_COMMIT` at it, until upstream takes it.
+First bring the fork's `main` up to date with upstream (GitHub's "Sync fork", or `git pull upstream main` and a push in a clone of the fork), since `build.sh` fetches the pinned commit from the fork. Then change `BUILDER_COMMIT` (and `QEMU_VERSION`, if the builder's default release changed) in `builder.env`, set `PACKAGE_REVISION` back to 1, and build. `builder.env` also pins the GLib release for macOS (`GLIB_VERSION` and its `GLIB_SHA256`). To build with a patch that is not upstream yet, put it on a branch in the fork (the branch of its pull request to upstream) and point `BUILDER_COMMIT` at it, until upstream takes it.
 
 ## Debian packaging
 

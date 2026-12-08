@@ -1,0 +1,386 @@
+# Builds the QEMU-UAE plugin for Linux, Windows and macOS, each on x86-64 and ARM64, with the same
+# scripts as locally (see README.md): build.sh builds the plugin into dist/QEMU-UAE/<OS>/<arch>/,
+# check.sh checks that it only depends on what every system of its kind has (and on macOS, that it
+# is for the deployment target), and package.sh puts it in an archive,
+# QEMU-UAE-<version>-<OS>-<arch>.zip, kept as an artifact. When every platform is built, the bundle
+# job merges the archives into one plugin folder with all of them, QEMU-UAE-<version>.zip, kept as
+# an artifact too. For v* tags (v<version>, such as v3.8.2qemu11.1.4fs1), the release job puts the
+# bundle, the archives and SHA256SUMS in a draft GitHub Release, to check and publish by hand.
+#
+# Linux is built on the ubuntu-24.04 runners, as FS-UAE's Linux dists, so the plugin needs the same
+# glibc as they do, and uses the system's GLib. Windows is built natively with MSYS2 (CLANG64 and
+# CLANGARM64), as the builder's own workflow does, with GLib and the rest linked statically. macOS
+# is built on the macOS 15 runners against a static GLib (build-glib.sh) for the deployment target
+# in builder.env, and signed and notarized with FrodeSolheim's Developer ID (macos-sign.sh), which
+# the signed FS-UAE app needs to load it.
+#
+# The QEMU release tarball, and on macOS the GLib prefix, are cached, keyed on what they are made
+# from (builder.env and build-glib.sh).
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86-64
+            runner: ubuntu-24.04
+          - arch: ARM64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # QEMU's build dependencies (it brings its own Meson), GLib and zlib, which the plugin links,
+      # and zip for package.sh.
+      - name: Install the packages
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              build-essential ca-certificates curl file git libglib2.0-dev ninja-build patch \
+              pkg-config python3 python3-venv tar xz-utils zip zlib1g-dev
+
+      - name: Read builder.env
+        run: grep -E '^(QEMU_VERSION)=' builder.env >> "$GITHUB_ENV"
+
+      # The QEMU release tarball, where the builder downloads it (and checks its SHA-256).
+      - name: Cache the QEMU tarball
+        uses: actions/cache@v6
+        with:
+          path: build/qemu/downloads
+          key: qemu-tarball-${{ env.QEMU_VERSION }}
+
+      - name: Build the plugin
+        run: ./build.sh
+
+      - name: Check the plugin
+        run: ./check.sh dist/QEMU-UAE/Linux/${{ matrix.arch }}/qemu-uae.so
+
+      - name: Make the archive
+        id: archive
+        run: |
+          archive="$(./package.sh archive archives | tail -n 1)"
+          echo "path=$archive" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$archive")" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the archive
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ steps.archive.outputs.name }}
+          path: ${{ steps.archive.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86-64
+            runner: windows-2025
+            msystem: CLANG64
+            package-prefix: mingw-w64-clang-x86_64
+            cpu: x86_64
+          - arch: ARM64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            package-prefix: mingw-w64-clang-aarch64
+            cpu: aarch64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # The scripts keep LF line endings (.gitattributes), also with Git for Windows' autocrlf.
+      - uses: actions/checkout@v7
+
+      # The packages of the builder's own Windows workflow (GLib with its static libraries, and pip
+      # and distlib for QEMU's Python virtual environment), and zip for package.sh.
+      - name: Install MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          pacboy: glib2:p python-distlib:p python-pip:p
+          install: >-
+            base-devel
+            curl
+            diffutils
+            file
+            git
+            patch
+            tar
+            xz
+            zip
+            ${{ matrix.package-prefix }}-meson
+            ${{ matrix.package-prefix }}-ninja
+            ${{ matrix.package-prefix }}-pkgconf
+            ${{ matrix.package-prefix }}-python
+            ${{ matrix.package-prefix }}-toolchain
+
+      - name: Read builder.env
+        run: grep -E '^(QEMU_VERSION)=' builder.env >> "$GITHUB_ENV"
+
+      # See the Linux job.
+      - name: Cache the QEMU tarball
+        uses: actions/cache@v6
+        with:
+          path: build/qemu/downloads
+          key: qemu-tarball-${{ env.QEMU_VERSION }}
+
+      # With the host CPU given to QEMU's configure, as the builder's workflow does.
+      - name: Build the plugin
+        run: ./build.sh -- --cpu=${{ matrix.cpu }}
+
+      - name: Check the plugin
+        run: ./check.sh dist/QEMU-UAE/Windows/${{ matrix.arch }}/qemu-uae.dll
+
+      # See the Linux job.
+      - name: Make the archive
+        id: archive
+        run: |
+          archive="$(./package.sh archive archives | tail -n 1)"
+          echo "path=$(cygpath -w "$archive")" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$archive")" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the archive
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ steps.archive.outputs.name }}
+          path: ${{ steps.archive.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The macOS 15 images, as FS-UAE's macOS dists. macos-15-intel is the x86-64 runner.
+        include:
+          - arch: ARM64
+            runner: macos-15
+          - arch: x86-64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    env:
+      # The static GLib prefix (build-glib.sh) build.sh builds with.
+      QEMU_UAE_DEPS_PREFIX: ${{ github.workspace }}/build/glib
+      # Signed and notarized (macos-sign.sh): always for v* tags of
+      # FrodeSolheim/fs-uae-plugin-qemu-uae, which fail without the signing secrets; for other
+      # pushes and manual runs when the secrets are there (otherwise unsigned, with a warning); and
+      # never for pull requests, which get no secrets.
+      QEMU_UAE_MACOS_SIGNING: >-
+        ${{ github.event_name == 'pull_request' && 'off'
+          || startsWith(github.ref, 'refs/tags/v')
+            && github.repository == 'FrodeSolheim/fs-uae-plugin-qemu-uae' && 'required'
+          || 'auto' }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # Meson for GLib (QEMU brings its own), Ninja and pkg-config, from Homebrew when the image
+      # does not have them. Nothing from Homebrew is linked: check.sh fails a plugin that does.
+      - name: Install the tools
+        id: tools
+        run: |
+          echo "Xcode: $(xcode-select -p), macOS SDK $(xcrun --show-sdk-version)"
+          echo "sdk=$(xcrun --show-sdk-version)" >> "$GITHUB_OUTPUT"
+          for tool in meson ninja pkg-config:pkgconf; do
+              command -v "${tool%%:*}" > /dev/null || brew install "${tool#*:}"
+          done
+
+      - name: Read builder.env
+        run: |
+          grep -E '^(QEMU_VERSION|GLIB_VERSION|MACOS_DEPLOYMENT_TARGET)=' builder.env \
+              >> "$GITHUB_ENV"
+
+      # See the Linux job.
+      - name: Cache the QEMU tarball
+        uses: actions/cache@v6
+        with:
+          path: build/qemu/downloads
+          key: qemu-tarball-${{ env.QEMU_VERSION }}
+
+      # The static GLib prefix, rebuilt when the GLib release, the deployment target, build-glib.sh
+      # or the runner image's macOS SDK change. Saved right after it is built, so that a failing
+      # plugin build does not throw it away.
+      - name: Restore the GLib prefix
+        id: glib
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.QEMU_UAE_DEPS_PREFIX }}
+          key: >-
+            glib-${{ env.GLIB_VERSION }}-macos${{ env.MACOS_DEPLOYMENT_TARGET }}-${{
+              matrix.runner }}-sdk${{ steps.tools.outputs.sdk }}-${{ hashFiles('build-glib.sh') }}
+
+      - name: Build the GLib prefix
+        run: ./build-glib.sh "$QEMU_UAE_DEPS_PREFIX"
+
+      - name: Save the GLib prefix
+        if: steps.glib.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.QEMU_UAE_DEPS_PREFIX }}
+          key: ${{ steps.glib.outputs.cache-primary-key }}
+
+      - name: Build the plugin
+        run: ./build.sh
+
+      # Only the signing step gets the secrets, and only when it signs.
+      - name: Sign and notarize the plugin
+        if: env.QEMU_UAE_MACOS_SIGNING != 'off'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARYTOOL_APPLE_ID: ${{ secrets.NOTARYTOOL_APPLE_ID }}
+          NOTARYTOOL_PASSWORD: ${{ secrets.NOTARYTOOL_PASSWORD }}
+          NOTARYTOOL_TEAM_ID: ${{ secrets.NOTARYTOOL_TEAM_ID }}
+          NOTARIZATION_LOG: ${{ runner.temp }}/notarization-log.json
+        run: ./macos-sign.sh dist/QEMU-UAE/macOS/${{ matrix.arch }}/qemu-uae.so
+
+      # What Apple's notary service found, when notarization fails.
+      - name: Keep the notarization log
+        if: failure() && env.QEMU_UAE_MACOS_SIGNING != 'off'
+        uses: actions/upload-artifact@v5
+        with:
+          name: notarization-log-macOS-${{ matrix.arch }}
+          path: ${{ runner.temp }}/notarization-log.json
+          if-no-files-found: ignore
+
+      - name: Check the plugin
+        run: ./check.sh dist/QEMU-UAE/macOS/${{ matrix.arch }}/qemu-uae.so
+
+      # See the Linux job.
+      - name: Make the archive
+        id: archive
+        run: |
+          archive="$(./package.sh archive archives | tail -n 1)"
+          echo "path=$archive" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$archive")" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the archive
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ steps.archive.outputs.name }}
+          path: ${{ steps.archive.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+
+  # The plugin folder with every platform, merged from the archives of the build jobs (package.sh
+  # checks that they have the same version and common files, and that every platform is there).
+  bundle:
+    name: Bundle
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.bundle.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # The archives of the build jobs, each artifact a zip file named for it.
+      - name: Get the archives
+        uses: actions/download-artifact@v5
+        with:
+          pattern: QEMU-UAE-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/archives
+
+      - name: Make the bundle
+        id: bundle
+        run: |
+          shopt -s nullglob
+          archives=("$RUNNER_TEMP"/archives/QEMU-UAE-*-{Linux,Windows,macOS}-{x86-64,ARM64}.zip)
+          bundle="$(./package.sh bundle \
+              --expect Linux/x86-64 --expect Linux/ARM64 \
+              --expect Windows/x86-64 --expect Windows/ARM64 \
+              --expect macOS/x86-64 --expect macOS/ARM64 \
+              "$RUNNER_TEMP/bundle" "${archives[@]}" | tail -n 1)"
+          version="$(cat "$RUNNER_TEMP/bundle/QEMU-UAE/Version.txt")"
+          echo "path=$bundle" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$bundle")" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the bundle
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: ${{ steps.bundle.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+
+  # For v* tags: a draft GitHub Release with the bundle, the archive of each platform and
+  # SHA256SUMS, for the maintainer to check and publish by hand; it never publishes anything. The
+  # tag must be v<version>. Running the workflow again for the tag replaces the draft's files; a
+  # published release is left alone.
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [bundle]
+    runs-on: ubuntu-24.04
+    # Only this job can write to the repository (its releases).
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get the archives and the bundle
+        uses: actions/download-artifact@v5
+        with:
+          pattern: QEMU-UAE-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.bundle.outputs.version }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [ "$tag" != "v$VERSION" ]; then
+              echo "::error::The tag $tag does not match the plugin's version $VERSION (v$VERSION)"
+              exit 1
+          fi
+          . ./builder.env
+          cd "$RUNNER_TEMP/release"
+          sha256sum QEMU-UAE-*.zip > SHA256SUMS
+          cat SHA256SUMS
+          notes="QEMU-UAE $VERSION: QEMU $QEMU_VERSION with the QEMU-UAE patch deck of
+          ${BUILDER_URL%.git} at commit $BUILDER_COMMIT, for Linux, Windows and macOS on
+          x86-64 and ARM64.
+
+          QEMU-UAE-$VERSION.zip has every platform; the other archives have one each. Extract
+          the QEMU-UAE folder into FS-UAE's Plugins folder."
+          if draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)"; then
+              if [ "$draft" != true ]; then
+                  echo "::error::The release $tag is already published; not changing it"
+                  exit 1
+              fi
+              gh release upload "$tag" --clobber QEMU-UAE-*.zip SHA256SUMS
+          else
+              gh release create "$tag" --draft --verify-tag --title "QEMU-UAE $VERSION" \
+                  --notes "$(printf '%s\n' "$notes" | sed 's/^ *//')" QEMU-UAE-*.zip SHA256SUMS
+          fi

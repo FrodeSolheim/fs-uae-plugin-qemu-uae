@@ -22,8 +22,13 @@ Options:
 
 Environment:
   STRIP=0            Keep the symbols in the plugin.
-  The builder's own variables (QEMU_UAE_DEPS_PREFIX, MACOSX_DEPLOYMENT_TARGET and the
-  others in its --help) are passed on.
+  MACOSX_DEPLOYMENT_TARGET
+                     The oldest macOS version to build for. Default: MACOS_DEPLOYMENT_TARGET
+                     in builder.env.
+  QEMU_UAE_DEPS_PREFIX
+                     The prefix with GLib to build with. Default on macOS: <work-dir>/glib,
+                     made by build-glib.sh; elsewhere the system's GLib.
+  The builder's other variables (in its --help) are passed on.
 EOF
 }
 
@@ -77,12 +82,12 @@ done
 
 # shellcheck source=builder.env
 . "${root}/builder.env"
-for var in BUILDER_URL BUILDER_COMMIT QEMU_VERSION PACKAGE_REVISION; do
+for var in BUILDER_URL BUILDER_COMMIT QEMU_VERSION PACKAGE_REVISION MACOS_DEPLOYMENT_TARGET; do
     [[ -n "${!var:-}" ]] || die "${var} is not set in builder.env"
 done
 
-# FS-UAE's names for the operating system and architecture (OS_NAME_3 in configure.ac, ARCH_NAME
-# in od-fs/fsuae/fsuae-plugins.cpp).
+# FS-UAE's names for the operating system and architecture (OS_NAME_3 in configure.ac, ARCH_NAME in
+# od-fs/fsuae/fsuae-plugins.cpp).
 case "$(uname -s)" in
     Linux) os=Linux ;;
     Darwin) os=macOS ;;
@@ -106,7 +111,8 @@ work_dir="$(cd "${work_dir}" && pwd)"
 
 if [[ -n "${builder_dir}" ]]; then
     builder_dir="$(cd "${builder_dir}" && pwd)"
-    echo "Using the builder in ${builder_dir} as it is ($(git -C "${builder_dir}" rev-parse HEAD 2>/dev/null || echo "not a git checkout"))"
+    commit="$(git -C "${builder_dir}" rev-parse HEAD 2>/dev/null || echo "not a git checkout")"
+    echo "Using the builder in ${builder_dir} as it is (${commit})"
 else
     builder_dir="${work_dir}/uae-ppc-plugin"
     if [[ ! -d "${builder_dir}/.git" ]]; then
@@ -114,13 +120,25 @@ else
         git -C "${builder_dir}" remote add origin "${BUILDER_URL}"
     fi
     git -C "${builder_dir}" remote set-url origin "${BUILDER_URL}"
-    if [[ "$(git -C "${builder_dir}" rev-parse -q --verify HEAD 2>/dev/null)" != "${BUILDER_COMMIT}" ]]; then
+    commit="$(git -C "${builder_dir}" rev-parse -q --verify HEAD 2>/dev/null || true)"
+    if [[ "${commit}" != "${BUILDER_COMMIT}" ]]; then
         if ! git -C "${builder_dir}" cat-file -e "${BUILDER_COMMIT}^{commit}" 2>/dev/null; then
             git -C "${builder_dir}" fetch -q --depth 1 origin "${BUILDER_COMMIT}"
         fi
         git -C "${builder_dir}" checkout -q --detach "${BUILDER_COMMIT}"
     fi
     echo "Using the builder ${BUILDER_URL} at ${BUILDER_COMMIT}"
+fi
+
+# On macOS, GLib is linked statically from a prefix of its own (build-glib.sh), built for the
+# deployment target, unless QEMU_UAE_DEPS_PREFIX names another prefix: the only other GLib there is
+# Homebrew's, which users may not have, and which targets the build system's macOS version.
+if [[ "${os}" == "macOS" ]]; then
+    export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-${MACOS_DEPLOYMENT_TARGET}}"
+    if [[ -z "${QEMU_UAE_DEPS_PREFIX:-}" ]]; then
+        export QEMU_UAE_DEPS_PREFIX="${work_dir}/glib"
+        "${root}/build-glib.sh" ${jobs:+--jobs "${jobs}"} "${QEMU_UAE_DEPS_PREFIX}"
+    fi
 fi
 
 # QEMU's configure enables what it finds on the build system, even with no audio drivers, so the
@@ -144,7 +162,7 @@ QEMU_UAE_QEMU_VERSION="${QEMU_VERSION}" "${builder_dir}/build-qemu-uae-plugin.sh
 
 source_dir="${qemu_work_dir}/qemu-${QEMU_VERSION}-uae"
 
-# The plugin ABI version the plugin reports (qemu_uae_version), the first part of the package version.
+# The plugin ABI version the plugin reports (qemu_uae_version), the package version's first part.
 abi_version="$(awk '
     $1 == "#define" && $2 == "VERSION_MAJOR" { major = $3 }
     $1 == "#define" && $2 == "VERSION_MINOR" { minor = $3 }
