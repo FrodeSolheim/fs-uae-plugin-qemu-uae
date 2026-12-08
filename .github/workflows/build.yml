@@ -6,7 +6,7 @@
 # bundle job merges the archives into one plugin folder with all of them,
 # <PLUGIN_NAME>_<version>.zip, kept as an artifact too. For v* tags (v<version>), the release job
 # puts the bundle, the archives and SHA256SUMS in a draft GitHub Release, to check and publish by
-# hand.
+# hand, or adds them to the release the tag was made with on GitHub.
 #
 # Linux is built on the ubuntu-24.04 runners, as FS-UAE's Linux dists, so the plugin needs the same
 # glibc as they do. Windows is built natively with MSYS2 (CLANG64 and CLANGARM64), with the
@@ -333,12 +333,14 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  # For v* tags: a draft GitHub Release with the bundle, the archive of each platform and
-  # SHA256SUMS, for the maintainer to check and publish by hand; it never publishes anything. The
-  # tag must be v<version>. Running the workflow again for the tag replaces the draft's files; a
-  # published release is left alone. The notes are the bundle's ReadMe.txt.
+  # For v* tags: the bundle, the archive of each platform and SHA256SUMS in the tag's GitHub
+  # Release. Without one, a draft release, for the maintainer to check and publish by hand, with the
+  # bundle's ReadMe.txt as its notes; it never publishes anything. A release made on GitHub's
+  # release page (which makes the tag, and publishes the release unless it is saved as a draft) gets
+  # the files too, and the notes when it has none. The tag must be v<version>. Running the workflow
+  # again for the tag replaces a draft's files; a published release's files are never replaced.
   release:
-    name: Draft release
+    name: Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [bundle]
     runs-on: ubuntu-24.04
@@ -380,10 +382,19 @@ jobs:
           notes+=" one each."
           if draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)"; then
               if [ "$draft" != true ]; then
-                  echo "::error::The release $tag is already published; not changing it"
-                  exit 1
+                  existing="$(gh release view "$tag" --json assets --jq '.assets[].name')"
+                  for file in "$PLUGIN_NAME"_*.zip SHA256SUMS; do
+                      if printf '%s\n' "$existing" | grep -qxF "$file"; then
+                          echo "::error::The published release $tag already has $file; not" \
+                              "replacing it"
+                          exit 1
+                      fi
+                  done
               fi
               gh release upload "$tag" --clobber "$PLUGIN_NAME"_*.zip SHA256SUMS
+              if [ -z "$(gh release view "$tag" --json body --jq .body)" ]; then
+                  gh release edit "$tag" --notes "$notes"
+              fi
           else
               gh release create "$tag" --draft --verify-tag --title "$PLUGIN_NAME $VERSION" \
                   --notes "$notes" "$PLUGIN_NAME"_*.zip SHA256SUMS

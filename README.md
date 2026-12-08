@@ -46,7 +46,7 @@ done
 
 `.github/workflows/build.yml` builds the plugin for Linux, Windows and macOS, each on x86-64 and ARM64, for pushes and pull requests to `main` and by hand. Each build job checks its plugin and keeps its archive, `QEMU-UAE_<version>_<triplet>.zip` (underscores between the parts, since the triplet has hyphens), as an artifact; the bundle job then merges them into `QEMU-UAE_<version>.zip`, with every platform, kept as an artifact too. Linux is built on Ubuntu 24.04, as FS-UAE's Linux dists, and Windows natively with MSYS2 (CLANG64 and CLANGARM64).
 
-For a tag `v<version>` (such as `v3.8.2qemu11.1.4fs1`), the workflow also puts the bundle, the archives and `SHA256SUMS` in a draft GitHub Release, with the bundle's `ReadMe.txt` as its notes, to be checked and published by hand.
+For a tag `v<version>` (such as `v3.8.2qemu11.1.4fs1`), the workflow also puts the bundle, the archives and `SHA256SUMS` in the tag's GitHub Release. Either push the tag, and the workflow makes a draft release, with the bundle's `ReadMe.txt` as its notes, to be checked and published by hand; or make the release on GitHub's release page, which makes the tag, and the workflow adds the files to it (and the notes, when it has none). The workflow replaces the files of a draft when it runs again, but never those of a published release.
 
 ### Signing the macOS plugin
 
