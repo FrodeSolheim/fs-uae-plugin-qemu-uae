@@ -10,14 +10,15 @@ Usage: $0 archive [--dist-dir DIR] OUT_DIR
        $0 bundle [--expect PLATFORM]... OUT_DIR ARCHIVE...
 
 archive: puts the QEMU-UAE folder of the dist directory (default: dist) in a zip archive in
-OUT_DIR, QEMU-UAE-<version>-<OS>-<arch>.zip when it has one platform, otherwise
-QEMU-UAE-<version>.zip, and prints the archive's path.
+OUT_DIR, QEMU-UAE_<version>_<triplet>.zip (such as QEMU-UAE_<version>_x86_64-linux-gnu.zip;
+underscores between the parts, since the triplet has hyphens) when it has one platform,
+otherwise QEMU-UAE_<version>.zip, and prints the archive's path.
 
 bundle: merges the QEMU-UAE folders of the archives into OUT_DIR/QEMU-UAE, checking that they
-have the same version and the same files besides their platforms' (<OS>/<arch>/), and that no
-platform comes twice, and puts it in the archive OUT_DIR/QEMU-UAE-<version>.zip. With
---expect (such as --expect Linux/x86-64), fails when that platform is not there. Prints the
-archive's path.
+have the same version and the same files besides their platforms' (Libs/<triplet>/), and that
+no platform comes twice, and puts it in the archive OUT_DIR/QEMU-UAE_<version>.zip. With
+--expect (such as --expect x86_64-linux-gnu), fails when that platform is not there. Prints
+the archive's path.
 EOF
 }
 
@@ -26,9 +27,10 @@ die() {
     exit 1
 }
 
-# The platforms (<OS>/<arch>) in a QEMU-UAE folder: the folders with a plugin in them.
+# The platforms (triplets) in a QEMU-UAE folder: the folders in Libs with a plugin in them.
 platforms() {
-    (cd "$1" && find . -mindepth 3 -maxdepth 3 -type f \
+    [[ -d "$1/Libs" ]] || return 0
+    (cd "$1/Libs" && find . -mindepth 2 -maxdepth 2 -type f \
         \( -name 'qemu-uae.so' -o -name 'qemu-uae.dll' \) | sed 's|^\./||; s|/[^/]*$||' | sort)
 }
 
@@ -41,12 +43,13 @@ read_platforms() {
     done < <(platforms "$1")
 }
 
+# The version in the Plugin.ini of the QEMU-UAE folder $1.
 version_of() {
     local version
-    [[ -f "$1/Version.txt" ]] || die "no Version.txt in $1"
-    version="$(cat "$1/Version.txt")"
+    [[ -f "$1/Plugin.ini" ]] || die "no Plugin.ini in $1"
+    version="$(sed -n 's/^version *= *//p' "$1/Plugin.ini" | tr -d '\r')"
     [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+qemu[0-9][-.0-9a-z]*fs[0-9]+$ ]] ||
-        die "unexpected version in $1/Version.txt: ${version}"
+        die "unexpected version in $1/Plugin.ini: ${version}"
     echo "${version}"
 }
 
@@ -76,9 +79,9 @@ archive() {
     version="$(version_of "${dist_dir}/QEMU-UAE")"
     read_platforms "${dist_dir}/QEMU-UAE"
     [[ ${#found[@]} -gt 0 ]] || die "no plugin in ${dist_dir}/QEMU-UAE"
-    name="QEMU-UAE-${version}"
+    name="QEMU-UAE_${version}"
     if [[ ${#found[@]} -eq 1 ]]; then
-        name+="-${found[0]/\//-}"
+        name+="_${found[0]}"
     fi
     mkdir -p "${out_dir}"
     out_dir="$(cd "${out_dir}" && pwd)"
@@ -126,12 +129,13 @@ bundle() {
         read_platforms "${extract}/QEMU-UAE"
         [[ ${#found[@]} -gt 0 ]] || die "no plugin in ${archive}"
         for platform in "${found[@]}"; do
-            [[ ! -e "${plugin_dir}/${platform}" ]] || die "${platform} is in more than one archive"
-            mkdir -p "${plugin_dir}/${platform%/*}"
-            mv "${extract}/QEMU-UAE/${platform}" "${plugin_dir}/${platform}"
-            rmdir "${extract}/QEMU-UAE/${platform%/*}" 2> /dev/null || true
+            [[ ! -e "${plugin_dir}/Libs/${platform}" ]] ||
+                die "${platform} is in more than one archive"
+            mkdir -p "${plugin_dir}/Libs"
+            mv "${extract}/QEMU-UAE/Libs/${platform}" "${plugin_dir}/Libs/${platform}"
         done
-        # The files every archive has (Plugin.ini, Version.txt, ReadMe.txt, Licenses/...).
+        rmdir "${extract}/QEMU-UAE/Libs" 2> /dev/null || true
+        # The files every archive has (Plugin.ini, ReadMe.txt, Licences/...).
         while IFS= read -r file; do
             if [[ -e "${plugin_dir}/${file}" ]]; then
                 cmp -s "${extract}/QEMU-UAE/${file}" "${plugin_dir}/${file}" ||
@@ -153,12 +157,12 @@ bundle() {
     rm -rf "${extract}"
     read_platforms "${plugin_dir}"
     for platform in ${expected[@]+"${expected[@]}"}; do
-        [[ -e "${plugin_dir}/${platform}" ]] || die "no plugin for ${platform}"
+        [[ -e "${plugin_dir}/Libs/${platform}" ]] || die "no plugin for ${platform}"
     done
     echo "Platforms:"
     printf '  %s\n' "${found[@]}"
-    zip_plugin "${out_dir}" "${out_dir}/QEMU-UAE-${version}.zip"
-    echo "${out_dir}/QEMU-UAE-${version}.zip"
+    zip_plugin "${out_dir}" "${out_dir}/QEMU-UAE_${version}.zip"
+    echo "${out_dir}/QEMU-UAE_${version}.zip"
 }
 
 case "${1:-}" in

@@ -1,9 +1,9 @@
 # Builds the QEMU-UAE plugin for Linux, Windows and macOS, each on x86-64 and ARM64, with the same
-# scripts as locally (see README.md): build.sh builds the plugin into dist/QEMU-UAE/<OS>/<arch>/,
+# scripts as locally (see README.md): build.sh builds the plugin into dist/QEMU-UAE/Libs/<triplet>/,
 # check.sh checks that it only depends on what every system of its kind has (and on macOS, that it
 # is for the deployment target), and package.sh puts it in an archive,
-# QEMU-UAE-<version>-<OS>-<arch>.zip, kept as an artifact. When every platform is built, the bundle
-# job merges the archives into one plugin folder with all of them, QEMU-UAE-<version>.zip, kept as
+# QEMU-UAE_<version>_<triplet>.zip, kept as an artifact. When every platform is built, the bundle
+# job merges the archives into one plugin folder with all of them, QEMU-UAE_<version>.zip, kept as
 # an artifact too. For v* tags (v<version>, such as v3.8.2qemu11.1.4fs1), the release job puts the
 # bundle, the archives and SHA256SUMS in a draft GitHub Release, to check and publish by hand.
 #
@@ -42,8 +42,10 @@ jobs:
       matrix:
         include:
           - arch: x86-64
+            triplet: x86_64-linux-gnu
             runner: ubuntu-24.04
           - arch: ARM64
+            triplet: aarch64-linux-gnu
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
@@ -72,7 +74,7 @@ jobs:
         run: ./build.sh
 
       - name: Check the plugin
-        run: ./check.sh dist/QEMU-UAE/Linux/${{ matrix.arch }}/qemu-uae.so
+        run: ./check.sh dist/QEMU-UAE/Libs/${{ matrix.triplet }}/qemu-uae.so
 
       - name: Make the archive
         id: archive
@@ -96,11 +98,13 @@ jobs:
       matrix:
         include:
           - arch: x86-64
+            triplet: x86_64-w64-mingw32
             runner: windows-2025
             msystem: CLANG64
             package-prefix: mingw-w64-clang-x86_64
             cpu: x86_64
           - arch: ARM64
+            triplet: aarch64-w64-mingw32
             runner: windows-11-arm
             msystem: CLANGARM64
             package-prefix: mingw-w64-clang-aarch64
@@ -152,7 +156,7 @@ jobs:
         run: ./build.sh -- --cpu=${{ matrix.cpu }}
 
       - name: Check the plugin
-        run: ./check.sh dist/QEMU-UAE/Windows/${{ matrix.arch }}/qemu-uae.dll
+        run: ./check.sh dist/QEMU-UAE/Libs/${{ matrix.triplet }}/qemu-uae.dll
 
       # See the Linux job.
       - name: Make the archive
@@ -178,8 +182,10 @@ jobs:
         # The macOS 15 images, as FS-UAE's macOS dists. macos-15-intel is the x86-64 runner.
         include:
           - arch: ARM64
+            triplet: arm64-apple-darwin
             runner: macos-15
           - arch: x86-64
+            triplet: x86_64-apple-darwin
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     env:
@@ -257,7 +263,7 @@ jobs:
           NOTARYTOOL_PASSWORD: ${{ secrets.NOTARYTOOL_PASSWORD }}
           NOTARYTOOL_TEAM_ID: ${{ secrets.NOTARYTOOL_TEAM_ID }}
           NOTARIZATION_LOG: ${{ runner.temp }}/notarization-log.json
-        run: ./macos-sign.sh dist/QEMU-UAE/macOS/${{ matrix.arch }}/qemu-uae.so
+        run: ./macos-sign.sh dist/QEMU-UAE/Libs/${{ matrix.triplet }}/qemu-uae.so
 
       # What Apple's notary service found, when notarization fails.
       - name: Keep the notarization log
@@ -269,7 +275,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Check the plugin
-        run: ./check.sh dist/QEMU-UAE/macOS/${{ matrix.arch }}/qemu-uae.so
+        run: ./check.sh dist/QEMU-UAE/Libs/${{ matrix.triplet }}/qemu-uae.so
 
       # See the Linux job.
       - name: Make the archive
@@ -302,7 +308,7 @@ jobs:
       - name: Get the archives
         uses: actions/download-artifact@v5
         with:
-          pattern: QEMU-UAE-*
+          pattern: QEMU-UAE_*
           merge-multiple: true
           path: ${{ runner.temp }}/archives
 
@@ -310,13 +316,17 @@ jobs:
         id: bundle
         run: |
           shopt -s nullglob
-          archives=("$RUNNER_TEMP"/archives/QEMU-UAE-*-{Linux,Windows,macOS}-{x86-64,ARM64}.zip)
-          bundle="$(./package.sh bundle \
-              --expect Linux/x86-64 --expect Linux/ARM64 \
-              --expect Windows/x86-64 --expect Windows/ARM64 \
-              --expect macOS/x86-64 --expect macOS/ARM64 \
-              "$RUNNER_TEMP/bundle" "${archives[@]}" | tail -n 1)"
-          version="$(cat "$RUNNER_TEMP/bundle/QEMU-UAE/Version.txt")"
+          triplets=(x86_64-linux-gnu aarch64-linux-gnu x86_64-w64-mingw32 aarch64-w64-mingw32
+                    x86_64-apple-darwin arm64-apple-darwin)
+          expect=()
+          archives=()
+          for triplet in "${triplets[@]}"; do
+              expect+=(--expect "$triplet")
+              archives+=("$RUNNER_TEMP"/archives/QEMU-UAE_*_"$triplet".zip)
+          done
+          bundle="$(./package.sh bundle "${expect[@]}" "$RUNNER_TEMP/bundle" "${archives[@]}" |
+              tail -n 1)"
+          version="$(sed -n 's/^version = //p' "$RUNNER_TEMP/bundle/QEMU-UAE/Plugin.ini")"
           echo "path=$bundle" >> "$GITHUB_OUTPUT"
           echo "name=$(basename "$bundle")" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -349,7 +359,7 @@ jobs:
       - name: Get the archives and the bundle
         uses: actions/download-artifact@v5
         with:
-          pattern: QEMU-UAE-*
+          pattern: QEMU-UAE_*
           merge-multiple: true
           path: ${{ runner.temp }}/release
 
@@ -366,21 +376,21 @@ jobs:
           fi
           . ./builder.env
           cd "$RUNNER_TEMP/release"
-          sha256sum QEMU-UAE-*.zip > SHA256SUMS
+          sha256sum QEMU-UAE_*.zip > SHA256SUMS
           cat SHA256SUMS
           notes="QEMU-UAE $VERSION: QEMU $QEMU_VERSION with the QEMU-UAE patch deck of
           ${BUILDER_URL%.git} at commit $BUILDER_COMMIT, for Linux, Windows and macOS on
           x86-64 and ARM64.
 
-          QEMU-UAE-$VERSION.zip has every platform; the other archives have one each. Extract
+          QEMU-UAE_$VERSION.zip has every platform; the other archives have one each. Extract
           the QEMU-UAE folder into FS-UAE's Plugins folder."
           if draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)"; then
               if [ "$draft" != true ]; then
                   echo "::error::The release $tag is already published; not changing it"
                   exit 1
               fi
-              gh release upload "$tag" --clobber QEMU-UAE-*.zip SHA256SUMS
+              gh release upload "$tag" --clobber QEMU-UAE_*.zip SHA256SUMS
           else
               gh release create "$tag" --draft --verify-tag --title "QEMU-UAE $VERSION" \
-                  --notes "$(printf '%s\n' "$notes" | sed 's/^ *//')" QEMU-UAE-*.zip SHA256SUMS
+                  --notes "$(printf '%s\n' "$notes" | sed 's/^ *//')" QEMU-UAE_*.zip SHA256SUMS
           fi

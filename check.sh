@@ -9,7 +9,7 @@ usage() {
     cat <<EOF
 Usage: $0 PLUGIN
 
-PLUGIN is the built plugin, such as dist/QEMU-UAE/Linux/x86-64/qemu-uae.so.
+PLUGIN is the built plugin, such as dist/QEMU-UAE/Libs/x86_64-linux-gnu/qemu-uae.so.
 
 Environment:
   MACOSX_DEPLOYMENT_TARGET  On macOS, the minimum macOS version the plugin must have. Default:
@@ -35,10 +35,10 @@ fail() {
 
 check_linux() {
     # The libraries the plugin may link: glibc's, and GLib's and zlib's, which every Linux desktop
-    # system has (the plugin uses the system's GLib on Linux).
+    # system has and FS-UAE's Linux dist bundles. Those already loaded by FS-UAE are used (one GLib
+    # in the process), otherwise the system's. Not GModule, which FS-UAE does not bundle.
     local -a allowed=(libc.so.6 libm.so.6 libpthread.so.0 libdl.so.2 librt.so.1 libgcc_s.so.1
-        libatomic.so.1 ld-linux-x86-64.so.2 ld-linux-aarch64.so.1 libz.so.1 libglib-2.0.so.0
-        libgmodule-2.0.so.0)
+        libatomic.so.1 ld-linux-x86-64.so.2 ld-linux-aarch64.so.1 libz.so.1 libglib-2.0.so.0)
     local needed lib
     needed="$(objdump -p "${plugin}" | awk '$1 == "NEEDED" { print $2 }')"
     echo "Libraries:"

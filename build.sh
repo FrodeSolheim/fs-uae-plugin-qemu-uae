@@ -10,7 +10,7 @@ usage() {
 Usage: $0 [options] [-- configure-arg ...]
 
 Builds qemu-uae.so (qemu-uae.dll on Windows) with the QEMU-UAE builder at the commit
-builder.env pins, and writes the plugin to <dist-dir>/QEMU-UAE/<OS>/<arch>/.
+builder.env pins, and writes the plugin to <dist-dir>/QEMU-UAE/Libs/<triplet>/.
 Arguments after -- go to QEMU's configure, through the builder.
 
 Options:
@@ -86,8 +86,6 @@ for var in BUILDER_URL BUILDER_COMMIT QEMU_VERSION PACKAGE_REVISION MACOS_DEPLOY
     [[ -n "${!var:-}" ]] || die "${var} is not set in builder.env"
 done
 
-# FS-UAE's names for the operating system and architecture (OS_NAME_3 in configure.ac, ARCH_NAME in
-# od-fs/fsuae/fsuae-plugins.cpp).
 case "$(uname -s)" in
     Linux) os=Linux ;;
     Darwin) os=macOS ;;
@@ -96,9 +94,16 @@ case "$(uname -s)" in
 esac
 machine="${MSYSTEM_CARCH:-$(uname -m)}"
 case "${machine}" in
-    x86_64|amd64) arch=x86-64 ;;
-    aarch64|arm64) arch=ARM64 ;;
+    x86_64|amd64) cpu=x86_64 ;;
+    aarch64|arm64) cpu=aarch64 ;;
     *) die "unsupported architecture: ${machine}" ;;
+esac
+# The plugin goes in Libs/<triplet>/, with the triplet FS-UAE's dists name the platform by
+# (HOST_TRIPLET in FS-UAE's configure.ac).
+case "${os}" in
+    Linux) triplet="${cpu}-linux-gnu" ;;
+    Windows) triplet="${cpu}-w64-mingw32" ;;
+    macOS) triplet="${cpu/aarch64/arm64}-apple-darwin" ;;
 esac
 if [[ "${os}" == "Windows" ]]; then
     plugin_file=qemu-uae.dll
@@ -141,16 +146,20 @@ if [[ "${os}" == "macOS" ]]; then
     fi
 fi
 
+# Features the builder's configure-qemu-uae leaves on, which the plugin has no use for and which
+# would add dependencies. REVIEW: send these upstream to configure-qemu-uae.
+#
+# TCG plugins (QEMU's own instrumentation plugins, loaded with -plugin) are on by default except in
+# static builds, and link GModule, which FS-UAE does not bundle on Linux.
+configure_args=(--disable-plugins)
 # QEMU's configure enables what it finds on the build system, even with no audio drivers, so the
-# plugin would need those libraries on the user's system too. Turn off the optional ones the
-# builder's configure-qemu-uae leaves on. REVIEW: send these upstream to configure-qemu-uae.
-configure_args=()
+# plugin would need those libraries on the user's system too.
 if [[ "${os}" == "Linux" ]]; then
-    configure_args=(--disable-alsa --disable-pa --disable-sndio --disable-pipewire --disable-jack
-                    --disable-oss --disable-libudev --disable-selinux --disable-xkbcommon
-                    --disable-libkeyutils --disable-libdw --disable-valgrind --disable-u2f
-                    --disable-linux-io-uring --disable-blkio --disable-mpath --disable-af-xdp
-                    --disable-gio)
+    configure_args+=(--disable-alsa --disable-pa --disable-sndio --disable-pipewire --disable-jack
+                     --disable-oss --disable-libudev --disable-selinux --disable-xkbcommon
+                     --disable-libkeyutils --disable-libdw --disable-valgrind --disable-u2f
+                     --disable-linux-io-uring --disable-blkio --disable-mpath --disable-af-xdp
+                     --disable-gio)
 fi
 
 qemu_work_dir="${work_dir}/qemu"
@@ -182,15 +191,13 @@ if [[ "${STRIP:-1}" != "0" ]]; then
 fi
 
 plugin_dir="${dist_dir}/QEMU-UAE"
-arch_dir="${plugin_dir}/${os}/${arch}"
-rm -rf "${arch_dir}"
-mkdir -p "${arch_dir}" "${plugin_dir}/Licenses"
-cp "${built_plugin}" "${arch_dir}/${plugin_file}"
-cp "${source_dir}/COPYING" "${plugin_dir}/Licenses/QEMU-UAE.txt"
+libs_dir="${plugin_dir}/Libs/${triplet}"
+rm -rf "${libs_dir}"
+mkdir -p "${libs_dir}" "${plugin_dir}/Licences"
+cp "${built_plugin}" "${libs_dir}/${plugin_file}"
+cp "${source_dir}/COPYING" "${plugin_dir}/Licences/QEMU-UAE.txt"
 sed "s/^version = .*/version = ${version}/" "${root}/Plugin.ini" > "${plugin_dir}/Plugin.ini"
 grep -qx "version = ${version}" "${plugin_dir}/Plugin.ini" || die "Plugin.ini has no version line"
-printf '%s\n' "${version}" > "${plugin_dir}/Version.txt"
-printf '%s\n' "${version}" > "${arch_dir}/Version.txt"
 cat > "${plugin_dir}/ReadMe.txt" <<EOF
 QEMU-UAE ${version}
 
@@ -203,7 +210,7 @@ https://github.com/FrodeSolheim/fs-uae-plugin-qemu-uae from:
 - https://download.qemu.org/qemu-${QEMU_VERSION}.tar.xz
 - ${BUILDER_URL%.git} at commit ${BUILDER_COMMIT}
 
-QEMU-UAE is licensed under the GNU General Public License, version 2 (Licenses/QEMU-UAE.txt).
+QEMU-UAE is licensed under the GNU General Public License, version 2 (Licences/QEMU-UAE.txt).
 EOF
 
-echo "QEMU-UAE ${version} for ${os} ${arch}: ${arch_dir}/${plugin_file}"
+echo "QEMU-UAE ${version} for ${triplet}: ${libs_dir}/${plugin_file}"
