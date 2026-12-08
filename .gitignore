@@ -2,3 +2,9 @@
 /build/
 /dist/
 /archives/
+# What the Debian packaging leaves behind.
+/debian/files
+/debian/fs-uae-plugin-*/
+/debian/*.debhelper.log
+/debian/*.substvars
+/fs-uae-plugin-*

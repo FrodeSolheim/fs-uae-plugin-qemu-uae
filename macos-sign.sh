@@ -3,6 +3,8 @@
 # is (od-fs/build/dist/assemble.sh and macos/signing-keychain in FrodeSolheim/fs-uae). The signed
 # FS-UAE app runs with the hardened runtime and library validation, so it loads only plugins signed
 # with its own Team ID. A library cannot be stapled; Gatekeeper finds its notarization online.
+#
+# The same in fs-uae-plugin-qemu-uae and fs-uae-plugin-capsimg (and so are check.sh and package.sh).
 set -euo pipefail
 
 usage() {
@@ -12,7 +14,7 @@ Usage: $0 PLUGIN
 Signs PLUGIN in place and notarizes it.
 
 Environment:
-  QEMU_UAE_MACOS_SIGNING      auto (the default): sign when the credentials below are there,
+  MACOS_SIGNING               auto (the default): sign when the credentials below are there,
                               otherwise warn and leave the plugin unsigned. required: fail
                               without them. off: do nothing.
   MACOS_CERTIFICATE_P12       The Developer ID Application certificate with its private key, a
@@ -47,14 +49,14 @@ plugin="$1"
 [[ -f "${plugin}" ]] || die "no such file: ${plugin}"
 [[ "$(uname -s)" == "Darwin" ]] || die "signing needs macOS"
 
-mode="${QEMU_UAE_MACOS_SIGNING:-auto}"
+mode="${MACOS_SIGNING:-auto}"
 case "${mode}" in
     auto|required) ;;
     off)
-        echo "Not signing ${plugin} (QEMU_UAE_MACOS_SIGNING=off)"
+        echo "Not signing ${plugin} (MACOS_SIGNING=off)"
         exit 0
         ;;
-    *) die "QEMU_UAE_MACOS_SIGNING must be auto, required or off, not ${mode}" ;;
+    *) die "MACOS_SIGNING must be auto, required or off, not ${mode}" ;;
 esac
 
 missing=""
@@ -71,13 +73,13 @@ if [[ -z "${missing}" && -z "${MACOS_CERTIFICATE_P12:-}" ]] &&
 fi
 if [[ -n "${missing}" ]]; then
     [[ "${mode}" != "required" ]] ||
-        die "cannot sign ${plugin} (QEMU_UAE_MACOS_SIGNING=required); missing:${missing}"
+        die "cannot sign ${plugin} (MACOS_SIGNING=required); missing:${missing}"
     warn "The macOS plugin is not signed or notarized; missing:${missing}"
     exit 0
 fi
 
 keychain=""
-work_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/qemu-uae-signing.XXXXXX")"
+work_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/plugin-signing.XXXXXX")"
 cleanup() {
     if [[ -n "${keychain}" ]]; then
         security delete-keychain "${keychain}" || true

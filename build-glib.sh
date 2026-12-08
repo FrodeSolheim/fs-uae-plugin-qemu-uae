@@ -11,7 +11,7 @@ usage() {
     cat <<EOF
 Usage: $0 [options] PREFIX
 
-Downloads the GLib release builder.env pins (checking its SHA-256) and builds it, with PCRE2,
+Downloads the GLib release plugin.env pins (checking its SHA-256) and builds it, with PCRE2,
 libffi and proxy-libintl from GLib's Meson subprojects, as static libraries into PREFIX. Then
 pkg-config gives the libraries that static linking needs without --static, as QEMU, which
 links the plugin as a shared library, asks for them that way. Does nothing when PREFIX already
@@ -24,7 +24,7 @@ Options:
 
 Environment:
   MACOSX_DEPLOYMENT_TARGET  On macOS, the oldest macOS version to build for. Default:
-                            MACOS_DEPLOYMENT_TARGET in builder.env.
+                            MACOS_DEPLOYMENT_TARGET in plugin.env.
 EOF
 }
 
@@ -69,10 +69,10 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "${prefix}" ]] || { usage >&2; exit 2; }
 
-# shellcheck source=builder.env
-. "${root}/builder.env"
+# shellcheck source=plugin.env
+. "${root}/plugin.env"
 for var in GLIB_VERSION GLIB_SHA256 MACOS_DEPLOYMENT_TARGET; do
-    [[ -n "${!var:-}" ]] || die "${var} is not set in builder.env"
+    [[ -n "${!var:-}" ]] || die "${var} is not set in plugin.env"
 done
 
 for tool in meson ninja pkg-config curl tar; do
