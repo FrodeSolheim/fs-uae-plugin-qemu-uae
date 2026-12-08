@@ -14,8 +14,9 @@
 # plugin.env, and signed and notarized with FrodeSolheim's Developer ID (macos-sign.sh), which the
 # signed FS-UAE app needs to load it.
 #
-# This workflow is the same in fs-uae-plugin-qemu-uae and fs-uae-plugin-capsimg: what differs is
-# in plugin.env, which every job puts in its environment. That includes the packages each platform
+# This workflow is the same in fs-uae-plugin-qemu-uae, fs-uae-plugin-capsimg and
+# fs-uae-plugin-floppybridge: what differs is in plugin.env, which every job puts in its
+# environment. That includes the packages each platform
 # installs (CI_APT_PACKAGES, CI_MSYS2_PACKAGES and CI_MSYS2_PACBOY, CI_BREW_TOOLS), and turns on the
 # QEMU-UAE plugin's steps: the cache of the QEMU release tarball (QEMU_VERSION), and on macOS the
 # static GLib prefix (GLIB_VERSION, build-glib.sh), cached and keyed on what it is made from.

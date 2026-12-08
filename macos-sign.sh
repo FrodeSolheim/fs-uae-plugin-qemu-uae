@@ -4,7 +4,8 @@
 # FS-UAE app runs with the hardened runtime and library validation, so it loads only plugins signed
 # with its own Team ID. A library cannot be stapled; Gatekeeper finds its notarization online.
 #
-# The same in fs-uae-plugin-qemu-uae and fs-uae-plugin-capsimg (and so are check.sh and package.sh).
+# The same in fs-uae-plugin-qemu-uae, fs-uae-plugin-capsimg and fs-uae-plugin-floppybridge (and so
+# are check.sh and package.sh).
 set -euo pipefail
 
 usage() {

@@ -4,8 +4,8 @@
 # Libs/<triplet>/.
 #
 # What the plugin is built from, and how, is in build-plugin.sh, which this script sources, and in
-# plugin.env. This script is the same in fs-uae-plugin-qemu-uae and fs-uae-plugin-capsimg (as are
-# check.sh, package.sh and macos-sign.sh).
+# plugin.env. This script is the same in fs-uae-plugin-qemu-uae, fs-uae-plugin-capsimg and
+# fs-uae-plugin-floppybridge (as are check.sh, package.sh and macos-sign.sh).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,14 +16,14 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
     cat <<EOF
-Usage: $0 [options] [-- configure-arg ...]
+Usage: $0 [options] [-- arg ...]
 
 Builds ${PLUGIN_MODULE}.so (${PLUGIN_MODULE}.dll on Windows) and writes the plugin to
 <dist-dir>/${PLUGIN_NAME}/Libs/<triplet>/. It is built from the commit plugin.env pins of:
 
   ${PLUGIN_SOURCE}
 
-Arguments after -- go to the configure script.
+Arguments after -- go to ${PLUGIN_ARGUMENTS}.
 
 Options:
   --work-dir DIR     Downloads and builds. Default: build
@@ -47,21 +47,33 @@ die() {
 }
 
 # Checks out commit $2 of the git repository $1 in the directory $3, fetching only that commit.
+# With more arguments, only those folders of it (such as /external/floppybridge/), fetching only
+# their files: a partial clone with a sparse checkout.
 fetch_source() {
     local url="$1" commit="$2" dir="$3" head
+    shift 3
+    local -a filter=()
+    if [[ $# -gt 0 ]]; then
+        filter=(--filter=blob:none)
+    fi
     if [[ ! -d "${dir}/.git" ]]; then
         git init -q "${dir}"
         git -C "${dir}" remote add origin "${url}"
     fi
     git -C "${dir}" remote set-url origin "${url}"
+    if [[ $# -gt 0 ]]; then
+        git -C "${dir}" sparse-checkout set --no-cone "$@"
+    elif [[ "$(git -C "${dir}" config --bool core.sparseCheckout || true)" == "true" ]]; then
+        git -C "${dir}" sparse-checkout disable
+    fi
     head="$(git -C "${dir}" rev-parse -q --verify HEAD 2>/dev/null || true)"
     if [[ "${head}" != "${commit}" ]]; then
         if ! git -C "${dir}" cat-file -e "${commit}^{commit}" 2>/dev/null; then
-            git -C "${dir}" fetch -q --depth 1 origin "${commit}"
+            git -C "${dir}" fetch -q --depth 1 ${filter[@]+"${filter[@]}"} origin "${commit}"
         fi
         git -C "${dir}" checkout -q --detach "${commit}"
     fi
-    echo "Using ${url} at ${commit}"
+    echo "Using ${url} at ${commit}${1:+ (only $*)}"
 }
 
 work_dir="${root}/build"

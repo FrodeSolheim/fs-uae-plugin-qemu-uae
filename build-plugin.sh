@@ -6,6 +6,8 @@
 
 # What --source-dir is a checkout of (build.sh's help).
 PLUGIN_SOURCE="the QEMU-UAE builder (uae-ppc-plugin)"
+# Where build.sh's arguments after -- go (its help).
+PLUGIN_ARGUMENTS="QEMU's configure script"
 
 # More of build.sh's help, for the variables only this plugin uses.
 plugin_usage_environment() {

@@ -3,8 +3,8 @@
 # bundle with every platform, merged from those. The workflow (.github/workflows/build.yml) makes an
 # archive in each build job and the bundle in its bundle job.
 #
-# The same in fs-uae-plugin-qemu-uae and fs-uae-plugin-capsimg (and so are check.sh and
-# macos-sign.sh): what differs is in plugin.env.
+# The same in fs-uae-plugin-qemu-uae, fs-uae-plugin-capsimg and fs-uae-plugin-floppybridge (and
+# so are check.sh and macos-sign.sh): what differs is in plugin.env.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,7 +52,7 @@ read_platforms() {
 }
 
 # The version in the Plugin.ini of the plugin folder $1: <upstream version>[<more>]fs<revision>,
-# such as 3.8.2qemu11.1.4fs1 or 5.1fs3.
+# such as 3.8.2qemu11.1.4fs1, 5.1fs3 or 1.6.4fs1.
 version_of() {
     local version
     [[ -f "$1/Plugin.ini" ]] || die "no Plugin.ini in $1"

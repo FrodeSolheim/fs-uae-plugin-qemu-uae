@@ -4,8 +4,8 @@
 # target. A configure script turns on what it finds on the build system, so a new dependency shows
 # up here rather than on a user's system. The workflow runs it on each plugin it builds.
 #
-# The same in fs-uae-plugin-qemu-uae and fs-uae-plugin-capsimg (and so are package.sh and
-# macos-sign.sh): what differs is in plugin.env.
+# The same in fs-uae-plugin-qemu-uae, fs-uae-plugin-capsimg and fs-uae-plugin-floppybridge (and
+# so are package.sh and macos-sign.sh): what differs is in plugin.env.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
