@@ -21,7 +21,8 @@ EOF
 
 # Builds the plugin into built_plugin with the builder (BUILDER_URL at BUILDER_COMMIT, or the
 # checkout --source-dir names), which downloads the QEMU release, applies the patch deck and builds;
-# its arguments go to QEMU's configure. Sets upstream_version and licence_file.
+# its arguments go to QEMU's configure. Sets upstream_version (the QEMU release), licence_file and
+# abi_version (for the readme).
 plugin_build() {
     for var in BUILDER_URL BUILDER_COMMIT QEMU_VERSION; do
         [[ -n "${!var:-}" ]] || die "${var} is not set in plugin.env"
@@ -66,9 +67,8 @@ plugin_build() {
         ${jobs:+--jobs "${jobs}"} -- "${configure_args[@]}" "$@"
 
     local qemu_dir="${qemu_work_dir}/qemu-${QEMU_VERSION}-uae"
-    # The plugin ABI version the plugin reports (qemu_uae_version), the package version's first
-    # part, then the QEMU release.
-    local abi_version
+    # The plugin API version the plugin reports to FS-UAE (qemu_uae_version), named in ReadMe.txt;
+    # FS-UAE checks it when it loads the plugin, so it is not part of the package version.
     abi_version="$(awk '
         $1 == "#define" && $2 == "VERSION_MAJOR" { major = $3 }
         $1 == "#define" && $2 == "VERSION_MINOR" { minor = $3 }
@@ -77,7 +77,7 @@ plugin_build() {
     ' "${qemu_dir}/uae/qemu-uae-main.c")"
     [[ "${abi_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
         die "could not read the plugin version from uae/qemu-uae-main.c (got ${abi_version})"
-    upstream_version="${abi_version}qemu${QEMU_VERSION}"
+    upstream_version="${QEMU_VERSION}"
     licence_file="${qemu_dir}/COPYING"
 }
 
@@ -87,7 +87,7 @@ plugin_readme() {
 The QEMU-UAE plugin gives FS-UAE PowerPC CPU emulation, for PPC accelerator boards such
 as CyberStorm PPC and Blizzard PPC. Extract this folder into FS-UAE's Plugins folder.
 
-It is QEMU ${QEMU_VERSION} with the QEMU-UAE patch deck, built by
+It is QEMU ${QEMU_VERSION} with the QEMU-UAE patch deck (plugin API ${abi_version}), built by
 https://github.com/FrodeSolheim/fs-uae-plugin-qemu-uae from:
 
 - https://download.qemu.org/qemu-${QEMU_VERSION}.tar.xz

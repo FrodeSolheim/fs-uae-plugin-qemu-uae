@@ -46,7 +46,7 @@ done
 
 `.github/workflows/build.yml` builds the plugin for Linux, Windows and macOS, each on x86-64 and ARM64, for pushes and pull requests to `main` and by hand. Each build job checks its plugin and keeps its archive, `QEMU-UAE_<version>_<triplet>.zip` (underscores between the parts, since the triplet has hyphens), as an artifact; the bundle job then merges them into `QEMU-UAE_<version>.zip`, with every platform, kept as an artifact too. Linux is built on Ubuntu 24.04, as FS-UAE's Linux dists, and Windows natively with MSYS2 (CLANG64 and CLANGARM64).
 
-For a tag `v<version>` (such as `v3.8.2qemu11.1.4fs1`), the workflow also puts the bundle, the archives and `SHA256SUMS` in the tag's GitHub Release. Either push the tag, and the workflow makes a draft release, with the bundle's `ReadMe.txt` as its notes, to be checked and published by hand; or make the release on GitHub's release page, which makes the tag, and the workflow adds the files to it (and the notes, when it has none). The workflow replaces the files of a draft when it runs again, but never those of a published release.
+For a tag `v<version>` (such as `v11.1.4fs0`), the workflow also puts the bundle, the archives and `SHA256SUMS` in the tag's GitHub Release. Either push the tag, and the workflow makes a draft release, with the bundle's `ReadMe.txt` as its notes, to be checked and published by hand; or make the release on GitHub's release page, which makes the tag, and the workflow adds the files to it (and the notes, when it has none). The workflow replaces the files of a draft when it runs again, but never those of a published release.
 
 ### Signing the macOS plugin
 
@@ -58,11 +58,11 @@ Copy the `QEMU-UAE` folder into the `Plugins` folder of FS-UAE's data directory.
 
 ## Versions
 
-A package version such as `3.8.2qemu11.1.4fs1` has three parts: the plugin ABI version the plugin reports to FS-UAE (`3.8.2`, from the patch deck), the QEMU release (`11.1.4`), and the package revision (`PACKAGE_REVISION` in `plugin.env`, which counts packages made from the same builder commit and QEMU release).
+A package version such as `11.1.4fs0` is the QEMU release (`11.1.4`), then `fs` and the package revision (`PACKAGE_REVISION` in `plugin.env`, which counts packages made from the same builder commit and QEMU release, from 0), as in the other FS-UAE plugins (CAPSImg's `5.1fs3`). The plugin API version the plugin reports to FS-UAE (such as `3.8.2`, from the patch deck) is not part of it, since FS-UAE checks that itself when it loads the plugin; the package's `ReadMe.txt` names it. Until `11.1.4fs0`, versions began with it (`3.8.2qemu11.1.4fs1`), which FS-UAE Launcher took for older than the QEMU 2.2 plugin's `3.8.2qemu2.2.0`, since it compares what follows the numbers as text.
 
 ## Updating the builder
 
-First bring the fork's `main` up to date with upstream (GitHub's "Sync fork", or `git pull upstream main` and a push in a clone of the fork), since `build.sh` fetches the pinned commit from the fork. Then change `BUILDER_COMMIT` (and `QEMU_VERSION`, if the builder's default release changed) in `plugin.env`, set `PACKAGE_REVISION` back to 1, and build. `plugin.env` also pins the GLib release for macOS (`GLIB_VERSION` and its `GLIB_SHA256`). To build with a patch that is not upstream yet, put it on a branch in the fork (the branch of its pull request to upstream) and point `BUILDER_COMMIT` at it, until upstream takes it.
+First bring the fork's `main` up to date with upstream (GitHub's "Sync fork", or `git pull upstream main` and a push in a clone of the fork), since `build.sh` fetches the pinned commit from the fork. Then change `BUILDER_COMMIT` (and `QEMU_VERSION`, if the builder's default release changed) in `plugin.env`, set `PACKAGE_REVISION` back to 0, and build. `plugin.env` also pins the GLib release for macOS (`GLIB_VERSION` and its `GLIB_SHA256`). To build with a patch that is not upstream yet, put it on a branch in the fork (the branch of its pull request to upstream) and point `BUILDER_COMMIT` at it, until upstream takes it.
 
 ## Debian packaging
 

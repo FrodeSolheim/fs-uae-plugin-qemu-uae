@@ -52,7 +52,7 @@ read_platforms() {
 }
 
 # The version in the Plugin.ini of the plugin folder $1: <upstream version>[<more>]fs<revision>,
-# such as 3.8.2qemu11.1.4fs1, 5.1fs3 or 1.6.4fs1.
+# such as 11.1.4fs0, 5.1fs3 or 1.6.4fs1.
 version_of() {
     local version
     [[ -f "$1/Plugin.ini" ]] || die "no Plugin.ini in $1"
