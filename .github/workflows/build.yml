@@ -16,10 +16,10 @@
 #
 # This workflow is the same in fs-uae-plugin-qemu-uae, fs-uae-plugin-capsimg and
 # fs-uae-plugin-floppybridge: what differs is in plugin.env, which every job puts in its
-# environment. That includes the packages each platform
-# installs (CI_APT_PACKAGES, CI_MSYS2_PACKAGES and CI_MSYS2_PACBOY, CI_BREW_TOOLS), and turns on the
-# QEMU-UAE plugin's steps: the cache of the QEMU release tarball (QEMU_VERSION), and on macOS the
-# static GLib prefix (GLIB_VERSION, build-glib.sh), cached and keyed on what it is made from.
+# environment. That includes the packages each platform installs (CI_APT_PACKAGES,
+# CI_MSYS2_PACKAGES and CI_MSYS2_PACBOY, CI_BREW_TOOLS and CI_PIP_TOOLS), and turns on the QEMU-UAE
+# plugin's steps: the cache of the QEMU release tarball (QEMU_VERSION), and on macOS the static
+# GLib prefix (GLIB_VERSION, build-glib.sh), cached and keyed on what it is made from.
 
 name: Build
 
@@ -197,7 +197,11 @@ jobs:
 
       # The tools in CI_BREW_TOOLS (<command>, or <command>:<formula>), from Homebrew when the
       # image does not have them. Nothing from Homebrew is linked: check.sh fails a plugin that
-      # does.
+      # does. The tools in CI_PIP_TOOLS (<command>==<version>, the command's PyPI package) come
+      # from PyPI instead, also when the image does not have them, such as Meson: Homebrew has no
+      # bottles for Intel Macs, and its Meson builds Python, OpenSSL and CMake from source there,
+      # which takes longer than the job may run. They are in a virtual environment, linked from a
+      # directory of its own so that python3 stays the system's.
       - name: Install the tools
         id: tools
         run: |
@@ -206,6 +210,14 @@ jobs:
           for tool in $CI_BREW_TOOLS; do
               command -v "${tool%%:*}" > /dev/null || brew install "${tool#*:}"
           done
+          mkdir -p "$RUNNER_TEMP/bin"
+          for tool in $CI_PIP_TOOLS; do
+              command -v "${tool%%==*}" > /dev/null && continue
+              [ -d "$RUNNER_TEMP/tools" ] || python3 -m venv "$RUNNER_TEMP/tools"
+              "$RUNNER_TEMP/tools/bin/pip" install --quiet "$tool"
+              ln -sf "$RUNNER_TEMP/tools/bin/${tool%%==*}" "$RUNNER_TEMP/bin/${tool%%==*}"
+          done
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # See the Linux job.
       - name: Cache the QEMU tarball
