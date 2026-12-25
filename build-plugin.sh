@@ -46,7 +46,13 @@ plugin_build() {
     #
     # TCG plugins (QEMU's own instrumentation plugins, loaded with -plugin) are on by default except
     # in static builds, and link GModule, which FS-UAE does not bundle on Linux.
-    local -a configure_args=(--disable-plugins)
+    #
+    # QEMU's default devices are every PPC board (Mac, PReP, Pegasos, AmigaOne, Sam460ex, e500,
+    # 440) with its devices (virtio, USB, IDE, SCSI, network and display cards, PCI): about half of
+    # the plugin, though QEMU-UAE makes only a CPU, on the none machine. Each device registers itself
+    # when the library is loaded, so the linker cannot drop them; without them, QEMU 11.2.0's plugin
+    # for x86_64 Linux is 8.1 MB instead of 15.3 MB (stripped).
+    local -a configure_args=(--disable-plugins --without-default-devices)
     # QEMU's configure enables what it finds on the build system, even with no audio drivers, so the
     # plugin would need those libraries on the user's system too.
     if [[ "${os}" == "Linux" ]]; then
